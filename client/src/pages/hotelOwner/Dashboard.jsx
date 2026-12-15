@@ -1,124 +1,55 @@
-import React, { useState, useEffect } from 'react';
-import Title from '../../components/Title';
-import { assets } from '../../assets/assets'; // Assuming dummy data is no longer needed
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
+import Title from '../../components/Title';
+import BookingsTable from '../../components/hotelOwner/BookingsTable';
+import useBookingActions from '../../hooks/useBookingActions';
 
-const Dashboard = () => {
-
-    const [dashboardData, setDashboardData] = useState({
-        totalBookings: 0,
-        totalRevenue: 0,
-        recentBookings: []
-    });
+export default function Dashboard() {
+    const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        const fetchDashboardData = async () => {
-            const token = localStorage.getItem("token");
-            if (!token) return setLoading(false); // Can't fetch data if not logged in
-
-            try {
-                // Fetch stats from the protected API endpoint
-                const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/bookings/dashboard-stats`, {
-                    headers: { token }
-                });
-
-                if (response.data.success) {
-                    const data = response.data.data;
-                    setDashboardData({
-                        totalBookings: data.stats.totalBookings,
-                        totalRevenue: data.stats.totalRevenue.toFixed(2), // Format revenue to 2 decimal places
-                        recentBookings: data.recentBookings // Populated booking details
-                    });
-                }
-            } catch (error) {
-                console.error("Dashboard Fetch Error:", error);
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchDashboardData();
+    const [error, setError] = useState('');
+    const fetchDashboard = useCallback(async ({ quiet = false } = {}) => {
+        if (!quiet) setLoading(true);
+        setError('');
+        try {
+            const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/bookings/dashboard-stats`, {
+                headers: { token: localStorage.getItem('token') }
+            });
+            if (!response.data.success) throw new Error(response.data.message);
+            setData(response.data.data);
+        } catch (requestError) {
+            setError(requestError.response?.data?.message || requestError.message || 'Could not refresh dashboard totals.');
+        } finally {
+            setLoading(false);
+        }
     }, []);
-
-    // Show loading state while fetching data
-    if (loading) return <div className='pt-20 text-center'>Loading Owner Dashboard Data...</div>;
-
-    return (
-        <div>
-            <Title align='left' font='outfit' title='Dashboard' subTitle='Monitor your room listings, track bookings and analyze revenue-all in one place. Stay updated with real-time insights to ensure smooth operations.' />
-
-            <div className='flex gap-4 my-8'>
-                {/* ---Total Bookings-- */}
-                <div className='bg-primary/3 border border-primary/10 rounded flex p-4 pr-8'>
-                    <img src={assets.totalBookingIcon} alt="" className='max-sm:hidden h-10' />
-                    <div className='flex flex-col sm:ml-4 font-medium'>
-                        <p className='text-blue-500 text-lg'>Total Bookings</p>
-                        {/* Data: Use fetched totalBookings */}
-                        <p className='text-neutral-400 text-base'>{dashboardData.totalBookings}</p>
-                    </div>
-                </div>
-                {/* -------Total Revenue-- */}
-                <div className='bg-primary/3 border border-primary/10 rounded flex p-4 pr-8'>
-                    <img src={assets.totalRevenueIcon} alt="" className='max-sm:hidden h-10' />
-                    <div className='flex flex-col sm:ml-4 font-medium'>
-                        <p className='text-blue-500 text-lg'>Total Revenue</p>
-                        {/* Data: Use fetched totalRevenue */}
-                        <p className='text-neutral-400 text-base'>₹ {dashboardData.totalRevenue}</p>
-                    </div>
-                </div>
-            </div>
-
-            {/* recent bookings table */}
-            <h2 className='text-xl text-blue-950/70 font-medium mb-5'>Recent Bookings</h2>
-            <div className='w-full max-w-3x1 text-left border border-gray-300 rounded-1g max-h-80 overflow-y-scroll'>
-
-                <table className='w-full'>
-                    <thead className='bg-gray-50'>
-                        <tr>
-                            <th className='py-3 px-4 text-gray-800 font-medium'>User Name</th>
-                            <th className='py-3 px-4 text-gray-800 font-medium max-sm:hidden'>Room Name</th>
-                            <th className='py-3 px-4 text-gray-800 font-medium'>Total Amount</th>
-                            <th className='py-3 px-4 text-gray-800 font-medium'>Payment Status</th>
-                        </tr>
-                    </thead>
-
-                    <tbody className='text-sm'>
-                        {/* --- DYNAMIC DATA MAPPING --- */}
-                        {dashboardData.recentBookings.map((item, index) => (
-                            <tr key={index}>
-                                {/* User Name: Populated from userId */}
-                                <td className='py-3 px-4 text-gray-700 border-t border-gray-300'>
-                                    {item.userId.username}
-                                </td>
-
-                                {/* Room Name: Populated from roomId */}
-                                <td className='py-3 px-4 text-gray-700 border-t border-gray-300 max-sm:hidden' >
-                                    {item.roomId.name}
-                                </td>
-
-                                <td className='py-3 px-4 text-gray-700 border-t border-gray-300 '>
-                                    ₹ {item.totalPrice}
-                                </td>
-
-                                {/* Status Check: Now uses the paymentStatus string */}
-                                <td className='py-3 px-4 border-t border-gray-300'>
-                                    <button className={`py-1 px-3 text-xs rounded-full mx-auto ${item.paymentStatus === 'Completed' ? 'bg-green-200 text-green-600' : 'bg-amber-200 text-yellow-600'}`}>
-                                        {item.paymentStatus}
-                                    </button>
-                                </td>
-
-                            </tr>
-                        ))}
-                        {/* --- END DYNAMIC DATA MAPPING --- */}
-                    </tbody>
-                </table>
-            </div>
-
-            {dashboardData.recentBookings.length === 0 && !loading && (
-                <p className='text-center py-5 text-gray-500'>No recent bookings found.</p>
-            )}
+    const actions = useBookingActions(() => fetchDashboard({ quiet: true }));
+    useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
+    if (loading) return <p className="pt-20 text-center">Loading owner dashboard...</p>;
+    if (!data) return <div role="alert" className="text-red-600">
+        {error} <button onClick={() => fetchDashboard()} className="ml-2 underline">Try again</button>
+    </div>;
+    const cards = [
+        ['Total bookings', data.stats.totalBookings],
+        ['Received revenue', `₹${data.stats.totalRevenue.toFixed(2)}`],
+        ['Pending payments', `₹${data.stats.pendingPayments.toFixed(2)}`],
+        ['Refunds due', `₹${data.stats.refundsDue.toFixed(2)}`]
+    ];
+    return <div>
+        <Title title="Dashboard" align="left" subTitle="Revenue counts received payments on confirmed bookings. Unpaid amounts and refunds due are shown separately." />
+        {error && <p role="alert" className="mt-4 text-red-600">{error} <button onClick={() => fetchDashboard({ quiet: true })} className="underline">Retry</button></p>}
+        {actions.error && <p role="alert" className="mt-4 text-red-600">{actions.error}</p>}
+        {actions.notice && <p role="status" className="mt-4 text-green-700">{actions.notice}</p>}
+        <div className="my-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {cards.map(([label, value]) => <div key={label} className="rounded border border-blue-100 bg-blue-50 p-4">
+                <p className="text-blue-700">{label}</p><p className="mt-2 text-xl font-medium">{value}</p>
+            </div>)}
         </div>
-    )
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+            <h2 className="text-xl">Recent bookings</h2>
+            <Link to="/owner/bookings" className="text-blue-600 underline">View all bookings</Link>
+        </div>
+        <BookingsTable bookings={data.recentBookings} onAction={actions.act} pendingId={actions.pendingId} />
+    </div>;
 }
-
-export default Dashboard

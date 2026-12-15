@@ -1,110 +1,123 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom'; // <--- IMPORT useLocation
+import { Link, useLocation } from 'react-router-dom';
 import { assets, facilityIcons } from '../assets/assets';
-import StarRating from '../components/StarRating';
 import axios from 'axios';
+import SearchForm from '../components/SearchForm';
+import usePageTitle from '../hooks/usePageTitle';
 
 const AllRooms = () => {
-    const navigate = useNavigate();
-    const location = useLocation(); // <--- Initialize hook to read URL
+    const location = useLocation();
 
     const [rooms, setRooms] = useState([]);
+    const [cities, setCities] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [attempt, setAttempt] = useState(0);
+    const filters = new URLSearchParams(location.search);
+    const city = filters.get('city');
+    // Show the city as stored on the listings (e.g. "Goa"), not as typed ("goa").
+    const cityLabel = rooms.find(room => room.city?.toLowerCase() === city?.trim().toLowerCase())?.city
+        || city?.trim().replace(/\b\w/g, letter => letter.toUpperCase());
+    const hasDateFilter = filters.has('checkIn') && filters.has('checkOut');
+    const detailsPath = id => `/rooms/${id}${location.search}`;
+    usePageTitle(city ? `Hotels in ${cityLabel}` : 'Hotels');
 
-    // --- FETCH DATA FROM BACKEND (Now handles filters from URL) ---
-    const fetchRooms = async () => {
-        setLoading(true);
-
-        // 1. Get the URL query string (e.g., ?city=Mumbai&capacity=2)
-        const queryString = location.search;
-
-        // 2. Append the query string to the base API URL
-        const url = `${import.meta.env.VITE_API_URL}/api/rooms/all-rooms${queryString}`;
-
-        try {
-            const response = await axios.get(url);
-
-            if (response.data.success) {
-                setRooms(response.data.rooms);
-            }
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
-    }
-
-    // The EFFECT now runs when the component mounts AND when the URL query changes
     useEffect(() => {
+        const controller = new AbortController();
+        axios.get(`${import.meta.env.VITE_API_URL}/api/rooms/cities`, { signal: controller.signal })
+            .then(response => { if (response.data.success) setCities(response.data.cities); })
+            .catch(() => { /* Suggestions are optional; search still works without them. */ });
+        return () => controller.abort();
+    }, []);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const fetchRooms = async () => {
+            setLoading(true);
+            setError('');
+            try {
+                const response = await axios.get(`${import.meta.env.VITE_API_URL}/api/rooms/all-rooms${location.search}`, {
+                    signal: controller.signal
+                });
+                if (response.data.success) setRooms(response.data.rooms);
+                else {
+                    setRooms([]);
+                    setError(response.data.message || 'Could not load room results.');
+                }
+            } catch (requestError) {
+                if (controller.signal.aborted) return;
+                setRooms([]);
+                setError(requestError.response?.data?.message || 'Could not load room results. The server may be waking up — please try again.');
+            } finally {
+                if (!controller.signal.aborted) setLoading(false);
+            }
+        };
         fetchRooms();
-    }, [location.search]); // <--- DEPENDENCY ADDED
-    // --- END FETCH LOGIC ---
-
-
-    if (loading) return <div className='pt-32 text-center'>Loading Rooms...</div>
+        return () => controller.abort();
+    }, [location.search, attempt]);
 
     return (
-        <div className='pt-28 md:pt-35 px-4 md:px-16 lg:px-24 xl:px-32'>
-
-            {/* --- HEADER --- */}
-            <div className='flex flex-col items-start text-left mb-10'>
-                <h1 className='font-playfair text-4xl md:text-[40px]'>Hotel Rooms</h1>
+        <div className='pt-28 md:pt-35 pb-20 px-4 md:px-16 lg:px-24 xl:px-32'>
+            <div className='flex flex-col items-start text-left mb-8'>
+                <h1 className='font-playfair text-4xl md:text-[40px]'>{city ? `Hotels in ${cityLabel}` : 'Hotel Rooms'}</h1>
                 <p className='text-sm md:text-base text-gray-500/90 mt-2 max-w-174'>
-                    Showing {rooms.length} available results.
+                    {loading ? 'Searching rooms...' : `Showing ${rooms.length} ${hasDateFilter ? 'available ' : ''}room${rooms.length === 1 ? '' : 's'}.`}
                 </p>
             </div>
 
-            {/* --- ROOM LIST (Now takes full width) --- */}
-            <div>
+            {/* Remounts when the URL changes so the form always shows the current search. */}
+            <SearchForm key={location.search} cities={cities} className='mb-8'
+                initial={{ city: city || '', checkIn: filters.get('checkIn') || '', checkOut: filters.get('checkOut') || '', capacity: filters.get('capacity') || 1 }} />
+
+            {error && <div role="alert" className="mb-6 text-red-600">
+                {error} <button onClick={() => setAttempt(value => value + 1)} className='ml-2 underline'>Try again</button>
+            </div>}
+            {!loading && !error && rooms.length === 0 && <p className="mb-6 text-gray-600">
+                No rooms match your search. Try another destination, date range, or guest count, or <Link to="/rooms" className='underline'>see all hotels</Link>.
+            </p>}
+            {loading && <p role="status" className='py-10 text-center text-gray-500'>Loading rooms...</p>}
+
+            {!loading && <div>
                 {rooms.map((room) => (
                     <div key={room._id} className='flex flex-col md:flex-row items-start py-10 gap-6 border-b border-gray-300'>
-
-                        {/* IMAGE */}
-                        <img
-                            onClick={() => { navigate(`/rooms/${room._id}`); window.scrollTo(0, 0) }}
-                            src={room.image}
-                            alt="hotel-img"
-                            className='w-full md:w-1/2 max-h-64 rounded-xl shadow-lg object-cover cursor-pointer'
-                        />
+                        <Link to={detailsPath(room._id)} className='w-full md:w-1/2'>
+                            <img src={room.image} alt={`${room.name} at ${room.hotelName}`} loading="lazy"
+                                className='w-full max-h-64 rounded-xl shadow-lg object-cover' />
+                        </Link>
 
                         <div className='md:w-1/2 flex flex-col gap-2'>
-                            {/* DATA */}
                             <p className='text-gray-500'>{room.city}</p>
-                            <p onClick={() => { navigate(`/rooms/${room._id}`); window.scrollTo(0, 0) }}
-                                className='text-gray-800 text-3xl font-playfair cursor-pointer hover:text-blue-600 transition'>
+                            <Link to={detailsPath(room._id)}
+                                className='text-gray-800 text-3xl font-playfair hover:text-blue-600 transition'>
                                 {room.name}
-                            </p>
-                            <p className='text-gray-600 text-sm font-medium'>{room.hotelName}</p>
-
-                            <div className='flex items-center'>
-                                <StarRating />
-                                <p className='ml-2 text-sm text-gray-500'>200+ reviews</p>
-                            </div>
+                            </Link>
+                            <p className='text-gray-600 text-sm font-medium'>{room.hotelName} · Up to {room.capacity} guest{room.capacity === 1 ? '' : 's'}</p>
 
                             <div className='flex items-center gap-1 text-gray-500 text-sm'>
-                                <img src={assets.locationIcon} alt="location" className='w-4' />
+                                <img src={assets.locationIcon} alt="" className='w-4' />
                                 <span>{room.address}</span>
                             </div>
 
+                            <p className='text-sm text-gray-500 line-clamp-2'>{room.description}</p>
+
                             <div className='flex flex-wrap items-center mt-3 mb-6 gap-4'>
-                                {room.amenities.map((item, index) => (
-                                    <div key={index} className='flex items-center gap-2 px-3 py-2 rounded-lg bg-[#F5F5FF]/70'>
-                                        <img src={facilityIcons[item] || assets.starIconFilled} alt={item} className='w-4 h-4' />
+                                {room.amenities.map((item) => (
+                                    <div key={item} className='flex items-center gap-2 px-3 py-2 rounded-lg bg-[#F5F5FF]/70'>
+                                        <img src={facilityIcons[item] || assets.starIconFilled} alt="" className='w-4 h-4' />
                                         <p className='text-xs'>{item}</p>
                                     </div>
                                 ))}
                             </div>
 
-                            <p className='text-xl font-medium text-gray-700'>₹{room.price} /night</p>
+                            <p className='text-xl font-medium text-gray-700'>₹{room.price.toLocaleString('en-IN')} /night</p>
 
-                            <button onClick={() => navigate(`/rooms/${room._id}`)} className='bg-black text-white px-6 py-2 rounded-full mt-2 w-fit'>
+                            <Link to={detailsPath(room._id)} className='bg-black text-white px-6 py-2 rounded-full mt-2 w-fit'>
                                 View Details
-                            </button>
-
+                            </Link>
                         </div>
                     </div>
                 ))}
-            </div>
+            </div>}
         </div>
     )
 }

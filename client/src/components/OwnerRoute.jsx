@@ -1,25 +1,14 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 
 const OwnerRoute = ({ user, children }) => {
+    const location = useLocation();
+    if (!user) return <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search }} />;
 
-    // --- DEBUGGING LOGS ---
-    console.log("--- OWNER ROUTE CHECK ---");
-    console.log("Current User:", user);
-    console.log("User Role:", user?.role);
-    // ----------------------
-
-    if (!user) {
-        console.log("Result: Kicked out (No User)");
+    if (user?.role !== 'hotelOwner') {
         return <Navigate to="/" replace />;
     }
 
-    if (user.role !== 'hotelOwner') {
-        console.log(`Result: Kicked out (Role is '${user.role}', needed 'hotelOwner')`);
-        return <Navigate to="/" replace />;
-    }
-
-    console.log("Result: Access Granted!");
     return children;
 };
 

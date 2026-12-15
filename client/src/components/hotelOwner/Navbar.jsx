@@ -14,7 +14,7 @@ const Navbar = ({ user, logout }) => {
     const linkLabel = isOnDashboard ? 'Back Home' : 'Dashboard Panel';
 
     const username = user?.username || "Owner Profile";
-    const userImage = user?.image || assets.default_profile_icon;
+    const userImage = user?.image || assets.userIcon;
 
     return (
         <div className='flex items-center justify-between px-4 md:px-8

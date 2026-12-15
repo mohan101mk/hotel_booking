@@ -3,6 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Title from '../../components/Title';
 import { assets } from '../../assets/assets';
+import { roomImageUrls, roomImageEditPayload } from '../../utils/roomImages';
+import useObjectUrls from '../../hooks/useObjectUrls';
 
 const EditRoom = () => {
     const { id } = useParams(); // Get room ID from the URL (used for fetching and updating)
@@ -12,7 +14,10 @@ const EditRoom = () => {
     const [images, setImages] = useState({ 1: null, 2: null, 3: null, 4: null });
     const [loading, setLoading] = useState(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const [initialImageUrl, setInitialImageUrl] = useState(''); // Stores the current image URL for display
+    const [existingImages, setExistingImages] = useState([]);
+    const [removedImages, setRemovedImages] = useState({});
+    const [loadError, setLoadError] = useState('');
+    const previews = useObjectUrls(images);
 
     const [inputs, setInputs] = useState({
         hotelName: '', address: '', city: '', name: '', price: '',
@@ -38,7 +43,7 @@ const EditRoom = () => {
     useEffect(() => {
         const fetchRoomData = async () => {
             const token = localStorage.getItem("token");
-            if (!token) return navigate('/login');
+            if (!token) return navigate('/login', { replace: true, state: { returnTo: `/owner/edit-room/${id}` } });
 
             try {
                 // CALL 1: GET /api/rooms/edit/:id (Protected Route)
@@ -62,10 +67,14 @@ const EditRoom = () => {
                     });
 
                     // Save the existing image URL for display
-                    setInitialImageUrl(roomData.image);
+                    setExistingImages(roomImageUrls(roomData));
+                } else {
+                    setLoadError(response.data.message || 'Could not load this room.');
                 }
             } catch (error) {
-                alert("Error loading room details for edit.");
+                setLoadError(error.response?.status === 404
+                    ? 'This room was not found, or it is not one of your listings.'
+                    : error.response?.data?.message || 'Could not load this room. Please try again.');
             } finally {
                 setLoading(false);
             }
@@ -89,15 +98,13 @@ const EditRoom = () => {
         });
         inputs.amenities.forEach(item => formData.append("amenities", item));
 
-        // Append the NEW file if one was selected (or the old URL)
-        const newImageFile = images[1];
-        if (newImageFile) {
-            // New file selected - send the file buffer
-            formData.append("image", newImageFile);
-        } else {
-            // No new file selected - send the old URL so the backend knows what to keep
-            formData.append("image", initialImageUrl);
+        const selection = roomImageEditPayload(existingImages, images, removedImages);
+        if (!selection.order.length) {
+            setIsSubmitting(false);
+            return alert('Keep at least one room image.');
         }
+        selection.files.forEach(file => formData.append('images', file));
+        formData.append('imageOrder', JSON.stringify(selection.order));
 
         try {
             const token = localStorage.getItem("token");
@@ -115,7 +122,7 @@ const EditRoom = () => {
             }
 
         } catch (error) {
-            alert("Update failed. Please check network and server logs.");
+            alert(error.response?.data?.message || "Update failed. Please try again.");
             console.error(error);
         } finally {
             setIsSubmitting(false);
@@ -125,6 +132,11 @@ const EditRoom = () => {
 
     // --- RENDER LOGIC ---
     if (loading) return <div className='pt-20 text-center'>Loading Room Data...</div>;
+    // Never show an empty, editable form when the room could not be loaded.
+    if (loadError) return <div role="alert" className='pt-20 text-center'>
+        <p className='text-red-600'>{loadError}</p>
+        <button onClick={() => navigate('/owner/list-room')} className='mt-4 underline'>Back to your rooms</button>
+    </div>;
 
 
     return (
@@ -132,17 +144,30 @@ const EditRoom = () => {
             <Title align='left' font='outfit' title={`Edit Room: ${inputs.name || id}`} subTitle='Update room details, pricing, and amenities.' />
 
             {/* --- IMAGES SECTION --- */}
-            <p className='text-gray-800 mt-6 font-medium'>Upload Images (Leave blank to keep existing image)</p>
+            <p className='text-gray-800 mt-6 font-medium'>Room images</p>
+            <p className='text-sm text-gray-500'>Keep, replace, or remove photos. Keep at least one; the first remaining slot is the cover. JPEG, PNG, or WebP, up to 5 MB each.</p>
             <div className='flex gap-4 my-2 flex-wrap'>
                 {[1, 2, 3, 4].map((key) => (
-                    <label htmlFor={`roomImage${key}`} key={key} className='cursor-pointer'>
+                    <div key={key}>
+                    <label htmlFor={`roomImage${key}`} className='cursor-pointer'>
                         {/* Display existing image or new preview */}
                         <img className='w-24 h-24 object-cover rounded bg-gray-100 border'
-                            src={images[key] ? URL.createObjectURL(images[key]) : (key === 1 ? initialImageUrl || assets.uploadArea : assets.uploadArea)}
+                            src={previews[key] || ((!removedImages[key] && existingImages[key - 1]) || assets.uploadArea)}
                             alt="Room Image Preview" />
-                        <input type="file" accept='image/*' id={`roomImage${key}`} hidden
-                            onChange={e => setImages({ ...images, [key]: e.target.files[0] })} />
+                        <input key={`${Boolean(images[key])}-${Boolean(removedImages[key])}`} type="file" accept='image/jpeg,image/png,image/webp' id={`roomImage${key}`} hidden
+                            onChange={e => {
+                                const file = e.target.files[0];
+                                if (!file) return;
+                                setImages(current => ({ ...current, [key]: file }));
+                                setRemovedImages(current => ({ ...current, [key]: false }));
+                            }} />
                     </label>
+                    {(images[key] || (!removedImages[key] && existingImages[key - 1])) && <button type="button" className="mt-1 text-xs text-red-600" onClick={() => {
+                        setImages(current => ({ ...current, [key]: null }));
+                        setRemovedImages(current => ({ ...current, [key]: true }));
+                    }}>Remove</button>}
+                    {removedImages[key] && existingImages[key - 1] && <button type="button" className="mt-1 text-xs text-blue-600" onClick={() => setRemovedImages(current => ({ ...current, [key]: false }))}>Restore</button>}
+                    </div>
                 ))}
             </div>
 
@@ -174,12 +199,12 @@ const EditRoom = () => {
                 </div>
                 <div>
                     <p className='text-gray-800'>Price <span className='text-xs'>/night</span></p>
-                    <input name="price" type="number" placeholder='0' className='border border-gray-300 mt-1 rounded p-2 w-full'
+                    <input name="price" type="number" min="0.01" step="0.01" placeholder='0' className='border border-gray-300 mt-1 rounded p-2 w-full'
                         value={inputs.price} onChange={onChangeHandler} required />
                 </div>
                 <div>
                     <p className='text-gray-800'>Capacity</p>
-                    <input name="capacity" type="number" placeholder='2' className='border border-gray-300 mt-1 rounded p-2 w-full'
+                    <input name="capacity" type="number" min="1" step="1" placeholder='2' className='border border-gray-300 mt-1 rounded p-2 w-full'
                         value={inputs.capacity} onChange={onChangeHandler} required />
                 </div>
             </div>

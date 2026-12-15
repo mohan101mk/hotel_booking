@@ -23,10 +23,6 @@ import badgeIcon from './badgeIcon.svg'
 import menuIcon from './menuIcon.svg'
 import closeMenu from './closeMenu.svg'
 import guestsIcon from './guestsIcon.svg'
-import roomImg1 from './roomImg1.png'
-import roomImg2 from './roomImg2.png'
-import roomImg3 from './roomImg3.png'
-import roomImg4 from './roomImg4.png'
 import regImage from './regImage.png'
 import exclusiveOfferCardImg1 from "./exclusiveOfferCardImg1.png";
 import exclusiveOfferCardImg2 from "./exclusiveOfferCardImg2.png";
@@ -74,26 +70,12 @@ export const assets = {
     totalRevenueIcon,
 }
 
-export const cities = [
-    "Bengaluru",
-    "Mumbai",
-    "Chennai",
-    "Delhi",
-];
-
-// Exclusive Offers Dummy Data
-export const exclusiveOffers = [
-    { _id: 1, title: "Summer Escape Package", description: "Enjoy a complimentary night and daily breakfast", priceOff: 25, expiryDate: "Aug 31", image: exclusiveOfferCardImg1 },
-    { _id: 2, title: "Romantic Getaway", description: "Special couples package including spa treatment", priceOff: 20, expiryDate: "Sep 20", image: exclusiveOfferCardImg2 },
-    { _id: 3, title: "Luxury Retreat", description: "Book 60 days in advance and save on your stay at any of our luxury properties worldwide.", priceOff: 30, expiryDate: "Sep 25", image: exclusiveOfferCardImg3 },
+// Coastal destination cards on the home page; each opens the hotel search for its city.
+export const coastalCollections = [
+    { city: "Goa", title: "Beach Escapes", description: "Sun, sand and sea-facing rooms on India's favourite coast.", image: exclusiveOfferCardImg1 },
+    { city: "Mumbai", title: "Seaside City Stays", description: "Stay close to the Arabian Sea in the heart of the city.", image: exclusiveOfferCardImg2 },
+    { city: "Kochi", title: "Kerala Coast", description: "Backwaters, beaches and calm stays on the Malabar coast.", image: exclusiveOfferCardImg3 },
 ]
-
-// Testimonials Dummy Data
-export const testimonials = [
-    { id: 1, name: "Kishore", address: "Hyderabad, Telangana", image: "https://images.unsplash.com/photo-1633332755192-727a05c4013d?q=80&w=200", rating: 5, review: "I've used many booking platforms before, but none compare to the personalized experience and attention to detail that Roomin provides." },
-    { id: 2, name: "Prakash", address: "Mysore, Karnataka", image: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=200", rating: 4, review: "Roomin exceeded my expectations. The booking process was seamless, and the hotels were absolutely top-notch. Highly recommended!" },
-    { id: 3, name: "Riya", address: "Kochi, Kerala", image: "https://images.unsplash.com/photo-1701615004837-40d8573b6652?q=80&w=200", rating: 5, review: "Amazing service! I always find the best luxury accommodations through Roomin. Their recommendations never disappoint!" }
-];
 
 // Facility Icon
 export const facilityIcons = {
@@ -104,12 +86,12 @@ export const facilityIcons = {
     "Pool Access": assets.poolIcon,
 };
 
-// For Room Details Page
+// For Room Details Page: how booking with RoomIn works (matches the actual booking rules).
 export const roomCommonData = [
-    { icon: assets.homeIcon, title: "Clean & Safe Stay", description: "A well-maintained and hygienic space just for you." },
-    { icon: assets.badgeIcon, title: "Enhanced Cleaning", description: "This host follows Staybnb's strict cleaning standards." },
-    { icon: assets.locationFilledIcon, title: "Excellent Location", description: "90% of guests rated the location 5 stars." },
-    { icon: assets.heartIcon, title: "Smooth Check-In", description: "100% of guests gave check-in a 5-star rating." },
+    { icon: assets.badgeIcon, title: "Pay at the hotel", description: "No online payment needed. You pay the full amount when you arrive." },
+    { icon: assets.heartIcon, title: "Free cancellation", description: "Cancel from My Bookings up to and including your check-in day." },
+    { icon: assets.homeIcon, title: "Instant confirmation", description: "Your room is reserved as soon as you book; nobody else can book the same dates." },
+    { icon: assets.locationFilledIcon, title: "Full address up front", description: "The hotel's address is on your booking so you know exactly where to go." },
 ];
 
 // User Dummy Data

@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Title from '../../components/Title';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom'; // <--- Import useNavigate for Edit link
-import { assets } from '../../assets/assets';
 
 const ListRooms = () => {
     const navigate = useNavigate(); // Initialize navigate hook
@@ -11,7 +10,7 @@ const ListRooms = () => {
     const [loading, setLoading] = useState(true);
     const API_URL = `${import.meta.env.VITE_API_URL}/api/rooms`; // <--- Base API URL
 
-    const fetchList = async () => {
+    const fetchList = useCallback(async () => {
         try {
             const token = localStorage.getItem("token");
 
@@ -30,11 +29,11 @@ const ListRooms = () => {
         } finally {
             setLoading(false);
         }
-    }
+    }, [API_URL]);
 
     // --- DELETE ROOM FUNCTION ---
     const deleteRoom = async (roomId) => {
-        if (!window.confirm("Are you sure you want to delete this room listing? This cannot be undone.")) return;
+        if (!window.confirm('Remove this room from listings? Existing reservations will stay available in booking history.')) return;
 
         try {
             const token = localStorage.getItem("token");
@@ -61,7 +60,7 @@ const ListRooms = () => {
 
     useEffect(() => {
         fetchList();
-    }, []);
+    }, [fetchList]);
 
     if (loading) {
         return <div className="p-10 text-center">Loading your rooms...</div>;
@@ -83,7 +82,7 @@ const ListRooms = () => {
                 </div>
 
                 {/* Table Body */}
-                {list.map((item, index) => (
+                {list.map((item) => (
                     <div key={item._id} className='grid grid-cols-[1fr_3fr_1fr] md:grid-cols-[1fr_2fr_1fr_1fr_1fr_1fr] items-center gap-2 py-3 px-3 border text-sm hover:bg-gray-50'>
 
                         {/* 1. Image */}
@@ -114,7 +113,7 @@ const ListRooms = () => {
                             onClick={() => deleteRoom(item._id)}
                             className='bg-red-500 hover:bg-red-600 text-white font-medium py-1 px-3 rounded text-xs transition-all w-fit mx-auto'
                         >
-                            DELETE
+                            REMOVE
                         </button>
                     </div>
                 ))}

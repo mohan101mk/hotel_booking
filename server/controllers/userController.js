@@ -1,31 +1,33 @@
 import User from "../models/User.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { AccountInputError, normalizeEmail, validatePassword, validateUsername, emailLookup } from '../utils/accountValidation.js';
 
 
 const createToken = (id) => {
     return jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: "3d" });
 }
 
+const serializeUser = user => ({
+    id: user._id.toString(), username: user.username, email: user.email,
+    image: user.image, role: user.role
+});
+
 
 const signup = async (req, res) => {
     try {
-        const { username, email, password } = req.body;
+        const { role = 'user' } = req.body || {};
+        if (!['user', 'hotelOwner'].includes(role)) {
+            return res.status(400).json({ success: false, message: 'Choose customer or hotel owner.' });
+        }
+        const username = validateUsername(req.body?.username);
+        const email = normalizeEmail(req.body?.email);
+        const password = validatePassword(req.body?.password);
 
         // 1. Check if user already exists
-        const exists = await User.findOne({ email });
+        const exists = await User.findOne({ email: emailLookup(email) });
         if (exists) {
-            return res.status(400).json({ success: false, message: "User already exists" });
-        }
-
-        // 2. Validate email format (Optional but recommended)
-        if (!email.includes("@")) {
-            return res.status(400).json({ success: false, message: "Please enter a valid email" });
-        }
-
-        // 3. Validate password length
-        if (password.length < 6) {
-            return res.status(400).json({ success: false, message: "Password must be at least 6 characters" });
+            return res.status(409).json({ success: false, message: "User already exists" });
         }
 
         // 4. Hash the password
@@ -37,11 +39,11 @@ const signup = async (req, res) => {
 
         // 6. Create the new user
         const newUser = new User({
-            username: username,
+            username: username.trim(),
             email: email,
             password: hashedPassword,
             image: image, // Use the generated URL
-            role: "user"  // Default role
+            role
         });
 
         // 7. Save to Database
@@ -54,16 +56,12 @@ const signup = async (req, res) => {
         res.status(201).json({
             success: true,
             token,
-            user: {
-                id: user._id,
-                username: user.username,
-                email: user.email,
-                image: user.image,
-                role: user.role
-            }
+            user: serializeUser(user)
         });
 
     } catch (error) {
+        if (error instanceof AccountInputError) return res.status(400).json({ success: false, message: error.message });
+        if (error.code === 11000) return res.status(409).json({ success: false, message: 'User already exists' });
         console.log(error);
         res.status(500).json({ success: false, message: "Error in Signup" });
     }
@@ -72,12 +70,15 @@ const signup = async (req, res) => {
 
 const login = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const email = normalizeEmail(req.body?.email);
+        const password = validatePassword(req.body?.password);
 
         // 1. Check if user exists
-        const user = await User.findOne({ email });
+        const users = await User.find({ email: emailLookup(email) }).select('+password').limit(2);
+        if (users.length > 1) return res.status(409).json({ success: false, message: 'This email matches multiple existing accounts and needs account support.' });
+        const user = users[0];
         if (!user) {
-            return res.status(404).json({ success: false, message: "User does not exist" });
+            return res.status(401).json({ success: false, message: "Invalid credentials" });
         }
 
         // 2. Compare Passwords
@@ -93,16 +94,11 @@ const login = async (req, res) => {
         res.status(200).json({
             success: true,
             token,
-            user: {
-                id: user._id,
-                username: user.username,
-                email: user.email,
-                image: user.image,
-                role: user.role
-            }
+            user: serializeUser(user)
         });
 
     } catch (error) {
+        if (error instanceof AccountInputError) return res.status(400).json({ success: false, message: error.message });
         console.log(error);
         res.status(500).json({ success: false, message: "Error in Login" });
     }
@@ -113,32 +109,21 @@ const login = async (req, res) => {
 
 
 const getUserData = async (req, res) => {
-    try {
-        // 1. Get userId from the middleware (remember req.body.userId?)
-        const { userId } = req.body;
-
-        // 2. Find user in DB
-        const user = await User.findById(userId);
-
-        if (!user) {
-            return res.json({ success: false, message: "User not found" });
-        }
-
-        // 3. Send back only what the frontend needs
-        res.json({
-            success: true,
-            userData: {
-                name: user.username,
-                email: user.email,
-                role: user.role,
-                image: user.image
-
-            }
-        });
-
-    } catch (error) {
-        console.log(error);
-        res.json({ success: false, message: error.message });
-    }
+    const user = serializeUser(req.user);
+    res.json({ success: true, user, userData: { ...user, name: user.username } });
 }
-export { login, signup, getUserData };
+
+const becomeOwner = async (req, res) => {
+    try {
+        const user = await User.findByIdAndUpdate(req.userId, { $set: { role: 'hotelOwner' } }, {
+            new: true, runValidators: true
+        });
+        if (!user) return res.status(401).json({ success: false, message: 'Not Authorized. Login Again.' });
+        res.json({ success: true, user: serializeUser(user) });
+    } catch (error) {
+        console.error('Owner onboarding failed:', error);
+        res.status(500).json({ success: false, message: 'Could not create your owner profile. Please try again.' });
+    }
+};
+
+export { login, signup, getUserData, becomeOwner };

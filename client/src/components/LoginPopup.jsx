@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import axios from 'axios'; // <--- Import Axios
 import { assets } from '../assets/assets';
+import { useNavigate } from 'react-router-dom';
 
-const LoginPopup = ({ setShowLogin, setUser }) => {
+const LoginPopup = ({ setShowLogin, onAuthenticated, afterLogin }) => {
+    const navigate = useNavigate();
 
     const [currState, setCurrState] = useState("Login");
 
@@ -10,7 +12,8 @@ const LoginPopup = ({ setShowLogin, setUser }) => {
     const [data, setData] = useState({
         username: "",
         email: "",
-        password: ""
+        password: "",
+        role: 'user'
     });
 
     const onChangeHandler = (event) => {
@@ -33,19 +36,15 @@ const LoginPopup = ({ setShowLogin, setUser }) => {
 
         try {
             // API CALL
-            const response = await axios.post(newUrl, data);
+            const response = await axios.post(newUrl, currState === 'Login' ? { email: data.email, password: data.password } : data);
 
             if (response.data.success) {
-                // 1. Set the Token in LocalStorage
-                localStorage.setItem("token", response.data.token);
-
-                localStorage.setItem("user", JSON.stringify(response.data.user));
-
-                // 2. Set the User in State (so Navbar updates instantly)
-                setUser(response.data.user);
-
-                // 3. Close the modal
-                setShowLogin(false);
+                onAuthenticated(response.data);
+                if (afterLogin) afterLogin(response.data.user);
+                else {
+                    setShowLogin(false);
+                    if (response.data.user.role === 'hotelOwner') navigate('/owner');
+                }
             } else {
                 alert(response.data.message);
             }
@@ -58,21 +57,31 @@ const LoginPopup = ({ setShowLogin, setUser }) => {
     };
 
     return (
-        <div className="absolute z-50 w-full h-full bg-black/50 grid place-items-center top-0 left-0 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 w-full h-full bg-black/50 grid place-items-center top-0 left-0 backdrop-blur-sm">
             <form onSubmit={onLogin} className="bg-white p-8 rounded-xl w-[max(23vw,330px)] flex flex-col gap-5 shadow-lg">
 
                 <div className="flex justify-between items-center text-black">
                     <h2 className="text-2xl font-bold">{currState}</h2>
-                    <img onClick={() => setShowLogin(false)} src={assets.cross_icon} alt="" className="w-4 cursor-pointer" />
+                    <button type="button" aria-label="Close login" onClick={() => setShowLogin(false)}>
+                        <img src={assets.closeIcon} alt="" className="w-4" />
+                    </button>
                 </div>
 
                 <div className="flex flex-col gap-4">
+                    {currState === 'Sign Up' && <label className="text-sm text-gray-600">
+                        Account type
+                        <select name="role" value={data.role} onChange={onChangeHandler} className="mt-1 w-full border border-gray-300 p-2 rounded-md">
+                            <option value="user">Customer — book rooms</option>
+                            <option value="hotelOwner">Hotel owner — list rooms</option>
+                        </select>
+                    </label>}
                     {currState === "Sign Up" && (
                         <input
                             name='username' // <--- MUST MATCH BACKEND "username"
                             onChange={onChangeHandler}
                             value={data.username}
                             type="text"
+                            maxLength={100}
                             placeholder="Your Name"
                             required
 
@@ -84,6 +93,7 @@ const LoginPopup = ({ setShowLogin, setUser }) => {
                         onChange={onChangeHandler}
                         value={data.email}
                         type="email"
+                        maxLength={254}
                         placeholder="Your Email"
                         required
                         autoComplete='email'
@@ -94,9 +104,11 @@ const LoginPopup = ({ setShowLogin, setUser }) => {
                         onChange={onChangeHandler}
                         value={data.password}
                         type="password"
+                        minLength={6}
+                        maxLength={72}
                         placeholder="Password"
                         required
-                        autoComplete='current-password'
+                        autoComplete={currState === 'Login' ? 'current-password' : 'new-password'}
                         className="outline-none border border-gray-300 p-2 rounded-md focus:border-black"
                     />
                 </div>

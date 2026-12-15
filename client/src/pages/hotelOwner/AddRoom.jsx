@@ -2,10 +2,12 @@ import React, { useState } from 'react'
 import Title from '../../components/Title'
 import { assets } from '../../assets/assets'
 import axios from 'axios'
+import useObjectUrls from '../../hooks/useObjectUrls'
 
 const AddRoom = () => {
     const [images, setImages] = useState({ 1: null, 2: null, 3: null, 4: null })
-    const [loading, setLoading] = useState(false); // <--- New Loading State
+    const [loading, setLoading] = useState(false);
+    const previews = useObjectUrls(images)
 
     const [inputs, setInputs] = useState({
         hotelName: '', address: '', city: '', name: '', price: '',
@@ -41,15 +43,15 @@ const AddRoom = () => {
 
         inputs.amenities.forEach(item => formData.append("amenities", item));
 
-        if (images[1]) formData.append("image", images[1]);
-        else {
+        const selectedImages = Object.values(images).filter(Boolean);
+        if (!selectedImages.length) {
             setLoading(false);
-            return alert("Please upload the first image");
+            return alert('Please select at least one room image.');
         }
+        selectedImages.forEach(file => formData.append('images', file));
 
         try {
             const token = localStorage.getItem("token");
-            // ⚠️ MAKE SURE PORT IS 5001
             const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/rooms/add-room`, formData, {
                 headers: { token }
             });
@@ -73,15 +75,19 @@ const AddRoom = () => {
         <form onSubmit={onSubmitHandler} className='max-w-4xl'>
             <Title align='left' font='outfit' title='Add Room' subTitle='Fill in the details for your listing.' />
 
-            <p className='text-gray-800 mt-6 font-medium'>Upload Images (Cover Image First)</p>
+            <p className='text-gray-800 mt-6 font-medium'>Room images</p>
+            <p className='text-sm text-gray-500'>Choose up to four JPEG, PNG, or WebP photos, each up to 5 MB. The first selected slot is the cover.</p>
             <div className='flex gap-4 my-2 flex-wrap'>
                 {[1, 2, 3, 4].map((key) => (
-                    <label htmlFor={`roomImage${key}`} key={key} className='cursor-pointer'>
+                    <div key={key}>
+                    <label htmlFor={`roomImage${key}`} className='cursor-pointer'>
                         <img className='w-24 h-24 object-cover rounded bg-gray-100 border'
-                            src={images[key] ? URL.createObjectURL(images[key]) : assets.uploadArea} alt="" />
-                        <input type="file" accept='image/*' id={`roomImage${key}`} hidden
+                            src={previews[key] || assets.uploadArea} alt="" />
+                        <input key={images[key] ? 'selected' : 'empty'} type="file" accept='image/jpeg,image/png,image/webp' id={`roomImage${key}`} hidden
                             onChange={e => setImages({ ...images, [key]: e.target.files[0] })} />
                     </label>
+                    {images[key] && <button type="button" onClick={() => setImages(current => ({ ...current, [key]: null }))} className="mt-1 text-xs text-red-600">Remove</button>}
+                    </div>
                 ))}
             </div>
 
@@ -112,12 +118,12 @@ const AddRoom = () => {
                 </div>
                 <div>
                     <p className='text-gray-800'>Price</p>
-                    <input name="price" type="number" className='border border-gray-300 mt-1 rounded p-2 w-full'
+                    <input name="price" type="number" min="0.01" step="0.01" className='border border-gray-300 mt-1 rounded p-2 w-full'
                         value={inputs.price} onChange={onChangeHandler} required />
                 </div>
                 <div>
                     <p className='text-gray-800'>Capacity</p>
-                    <input name="capacity" type="number" className='border border-gray-300 mt-1 rounded p-2 w-full'
+                    <input name="capacity" type="number" min="1" step="1" className='border border-gray-300 mt-1 rounded p-2 w-full'
                         value={inputs.capacity} onChange={onChangeHandler} required />
                 </div>
             </div>
@@ -132,8 +138,8 @@ const AddRoom = () => {
             <div className='flex flex-wrap gap-3 mt-2'>
                 {availableAmenities.map((amenity, index) => (
                     <div key={index} className='flex items-center gap-2 border px-3 py-1 rounded cursor-pointer hover:bg-gray-50'>
-                        <input type="checkbox" checked={inputs.amenities.includes(amenity)} onChange={() => handleAmenityChange(amenity)} />
-                        <label className='cursor-pointer text-sm text-gray-700'>{amenity}</label>
+                        <input type="checkbox" id={`amenity${index}`} checked={inputs.amenities.includes(amenity)} onChange={() => handleAmenityChange(amenity)} />
+                        <label htmlFor={`amenity${index}`} className='cursor-pointer text-sm text-gray-700'>{amenity}</label>
                     </div>
                 ))}
             </div>

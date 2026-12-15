@@ -1,69 +1,88 @@
 import Room from "../models/Room.js";
-import { v2 as cloudinary } from 'cloudinary';
+import Booking from '../models/Booking.js';
+import { BookingError } from '../utils/bookingValidation.js';
+import { parseRoomSearch } from '../utils/roomSearch.js';
+import { uploadRoomImages, removeRoomImage } from '../utils/roomImages.js';
+import { storedRoomImages, planRoomImages, resolveRoomImages, roomImageFields } from '../utils/roomGallery.js';
+import { parseRoomFields } from '../utils/roomValidation.js';
+import mongoose from 'mongoose';
+import { preserveLegacyBookings } from '../utils/bookingHistory.js';
+
+const isValidId = id => mongoose.isObjectIdOrHexString(id);
+
+// Validation problems are safe to show; anything else is logged and replaced with a generic message.
+const sendRoomError = (res, error, context) => {
+    if (error instanceof BookingError) return res.status(error.status).json({ success: false, message: error.message });
+    if (error.name === 'ValidationError') return res.status(400).json({ success: false, message: error.message });
+    console.error(`${context}:`, error);
+    return res.status(500).json({ success: false, message: 'Something went wrong. Please try again.' });
+};
 
 
 
 // 1. CREATE: Add New Room (Owner Only)
 const addRoom = async (req, res) => {
+    let uploadedImages = [];
     try {
 
 
-        const imageFile = req.file;
-        if (!imageFile) return res.json({ success: false, message: "Please upload an image" });
+        const files = req.imageFiles || [];
+        if (!files.length) return res.status(400).json({ success: false, message: 'Please upload an image.' });
+        const fields = parseRoomFields(req.body || {});
+        const plan = planRoomImages({ order: req.body.imageOrder, fileCount: files.length });
+        const placeholders = files.map((file, index) => ({ secure_url: `pending-upload-${index}` }));
+        const newRoom = new Room({ ...fields, ...roomImageFields(resolveRoomImages(plan, placeholders)), ownerId: req.userId });
 
-        const imageUpload = await cloudinary.uploader.upload(imageFile.path, { resource_type: 'image' });
-        const imageUrl = imageUpload.secure_url;
-
-        const { name, description, price, hotelName, address, city, capacity, userId } = req.body;
-
-        if (!name || !price || !hotelName) return res.json({ success: false, message: "Missing required details" });
-
-        let amenitiesList = req.body.amenities;
-        if (amenitiesList && !Array.isArray(amenitiesList)) amenitiesList = [amenitiesList];
-
-        const newRoom = new Room({
-            name, description,
-            price: Number(price),
-            hotelName, address, city,
-            capacity: Number(capacity),
-            amenities: amenitiesList || [],
-            image: imageUrl,
-            ownerId: userId
-        });
-
+        await newRoom.validate();
+        uploadedImages = await uploadRoomImages(files);
+        newRoom.set(roomImageFields(resolveRoomImages(plan, uploadedImages)));
         await newRoom.save();
         res.json({ success: true, message: "Room Added Successfully!" });
 
     } catch (error) {
-        console.log("Error in addRoom:", error);
-        res.status(500).json({ success: false, message: error.message });
+        for (const upload of uploadedImages) await removeRoomImage(upload.public_id);
+        sendRoomError(res, error, 'Add room error');
     }
 }
 
-// 2. READ: Get All Rooms (Public - FINAL UNFILTERED VERSION)
+// 2. READ: Public search by city, guest capacity, and date availability.
 const getAllRooms = async (req, res) => {
     try {
-        // Fetch ALL documents without any filtering
-        const rooms = await Room.find({});
+        const { filter, dates } = parseRoomSearch(req.query);
+        if (dates) {
+            const unavailableRoomIds = await Booking.distinct('roomId', {
+                bookingStatus: 'Confirmed',
+                checkInDate: { $lt: dates.checkOut },
+                checkOutDate: { $gt: dates.checkIn }
+            });
+            filter._id = { $nin: unavailableRoomIds };
+        }
+        const rooms = await Room.find(filter);
 
         res.json({ success: true, rooms });
     } catch (error) {
-        console.error("Get All Rooms Error:", error);
-        res.status(500).json({ success: false, message: error.message });
+        sendRoomError(res, error, 'Get all rooms error');
+    }
+}
+
+// Cities that currently have at least one listed room, for search suggestions.
+const getRoomCities = async (req, res) => {
+    try {
+        const cities = await Room.distinct('city', { isDeleted: { $ne: true } });
+        res.json({ success: true, cities: [...new Set(cities.map(city => city.trim()).filter(Boolean))].sort() });
+    } catch (error) {
+        sendRoomError(res, error, 'Get room cities error');
     }
 }
 
 // 3. READ: Get Owner's Rooms (Dashboard List)
 const getOwnerRooms = async (req, res) => {
     try {
-        const { userId } = req.body;
-
-        const rooms = await Room.find({ ownerId: userId });
+        const rooms = await Room.find({ ownerId: req.userId, isDeleted: { $ne: true } });
 
         res.json({ success: true, rooms });
     } catch (error) {
-        console.log("Error in getOwnerRooms:", error);
-        res.status(500).json({ success: false, message: error.message });
+        sendRoomError(res, error, 'Get owner rooms error');
     }
 }
 
@@ -71,13 +90,14 @@ const getOwnerRooms = async (req, res) => {
 const getRoomById = async (req, res) => {
     try {
         const { id } = req.params;
-        const room = await Room.findById(id);
+        if (!isValidId(id)) return res.status(404).json({ success: false, message: "Room not found." });
+        const room = await Room.findOne({ _id: id, isDeleted: { $ne: true } });
 
         if (!room) return res.status(404).json({ success: false, message: "Room not found." });
 
         res.json({ success: true, room });
     } catch (error) {
-        res.status(500).json({ success: false, message: error.message });
+        sendRoomError(res, error, 'Get room error');
     }
 }
 
@@ -85,12 +105,14 @@ const getRoomById = async (req, res) => {
 const getRoomForEdit = async (req, res) => {
     try {
         const roomId = req.params.id;
-        const room = await Room.findById(roomId);
+        if (!isValidId(roomId)) return res.status(404).json({ success: false, message: "Room not found for edit." });
+        const room = await Room.findOne({ _id: roomId, ownerId: req.userId, isDeleted: { $ne: true } });
 
         if (!room) return res.status(404).json({ success: false, message: "Room not found for edit." });
 
         res.json({ success: true, room });
     } catch (error) {
+        console.error('Get room for edit error:', error);
         res.status(500).json({ success: false, message: "Error fetching room data for edit." });
     }
 }
@@ -98,30 +120,52 @@ const getRoomForEdit = async (req, res) => {
 
 // 6. UPDATE: Update Room Data (Owner Only)
 const updateRoom = async (req, res) => {
+    let uploadedImages = [];
     try {
         const roomId = req.params.id;
-        const { name, price, description, hotelName, address, city, capacity, amenities } = req.body;
+        if (!isValidId(roomId)) return res.status(404).json({ success: false, message: 'Room not found for update.' });
+        const scope = { _id: roomId, ownerId: req.userId, isDeleted: { $ne: true } };
+        const existingRoom = await Room.findOne(scope).select('+imagePublicId +imagePublicIds');
+        if (!existingRoom) return res.status(404).json({ success: false, message: 'Room not found for update.' });
+        const files = req.imageFiles || [];
+        const existingPhotos = storedRoomImages(existingRoom);
+        const plan = planRoomImages({
+            order: req.body.imageOrder, existing: existingPhotos, fileCount: files.length,
+            legacyCoverOnly: Boolean(req.files?.image?.length && !req.files?.images?.length)
+        });
+        const placeholders = files.map((file, index) => ({ secure_url: `pending-upload-${index}` }));
+        const updateData = { ...parseRoomFields(req.body || {}), ...roomImageFields(resolveRoomImages(plan, placeholders)) };
 
-        let imageUrl = req.body.image;
+        existingRoom.set(updateData);
+        await existingRoom.validate();
+        uploadedImages = await uploadRoomImages(files);
+        const nextPhotos = resolveRoomImages(plan, uploadedImages);
+        Object.assign(updateData, roomImageFields(nextPhotos));
 
-        if (req.file) {
-            // Placeholder: In a complete app, you would upload the new image here.
-            imageUrl = "NEW_IMAGE_UPLOADED_URL";
+        const previousRoom = await mongoose.connection.transaction(async session => {
+            const room = await Room.findOneAndUpdate(scope, updateData, {
+                new: false, runValidators: true, session
+            }).select('+imagePublicId +imagePublicIds');
+            if (!room) throw new BookingError(404, 'Room not found for update.');
+            const previousPhotos = storedRoomImages(room);
+            for (const entry of plan.filter(item => item.retained)) {
+                if (!previousPhotos.some(photo => photo.url === entry.retained.url && photo.publicId === entry.retained.publicId)) {
+                    throw new BookingError(409, 'Room images changed. Reload the room before editing.');
+                }
+            }
+            await preserveLegacyBookings(room, session);
+            return room;
+        });
+
+        const retainedUrls = new Set(nextPhotos.map(photo => photo.url));
+        for (const photo of storedRoomImages(previousRoom)) {
+            if (!retainedUrls.has(photo.url)) await removeRoomImage(photo.publicId, photo.url);
         }
-
-        const updateData = {
-            name, price: Number(price), description, hotelName, address, city, capacity: Number(capacity),
-            amenities: Array.isArray(amenities) ? amenities : [amenities],
-            image: imageUrl
-        };
-
-        const room = await Room.findByIdAndUpdate(roomId, updateData, { new: true, runValidators: true });
-
-        if (!room) return res.status(404).json({ success: false, message: "Room not found for update." });
 
         res.json({ success: true, message: "Room updated successfully!" });
     } catch (error) {
-        res.status(500).json({ success: false, message: error.message });
+        for (const upload of uploadedImages) await removeRoomImage(upload.public_id);
+        sendRoomError(res, error, 'Update room error');
     }
 }
 
@@ -129,12 +173,19 @@ const updateRoom = async (req, res) => {
 const deleteRoom = async (req, res) => {
     try {
         const roomId = req.params.id;
+        if (!isValidId(roomId)) return res.status(404).json({ success: false, message: 'Room not found for removal.' });
 
-        await Room.findByIdAndDelete(roomId);
-
-        res.json({ success: true, message: "Room deleted successfully." });
+        await mongoose.connection.transaction(async session => {
+            const room = await Room.findOneAndUpdate(
+                { _id: roomId, ownerId: req.userId, isDeleted: { $ne: true } },
+                { $set: { isDeleted: true } }, { new: false, session }
+            );
+            if (!room) throw new BookingError(404, 'Room not found for removal.');
+            await preserveLegacyBookings(room, session);
+        });
+        res.json({ success: true, message: 'Room removed from listings. Existing bookings are preserved.' });
     } catch (error) {
-        res.status(500).json({ success: false, message: error.message });
+        sendRoomError(res, error, 'Delete room error');
     }
 }
 
@@ -143,6 +194,7 @@ const deleteRoom = async (req, res) => {
 export {
     addRoom,
     getAllRooms,
+    getRoomCities,
     getOwnerRooms,
     getRoomById,
     deleteRoom,

@@ -1,17 +1,14 @@
 import React, { useState, useEffect } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom"; // <--- IMPORT useLocation
+import { Link, useLocation } from "react-router-dom";
 import { assets } from "../assets/assets";
 
-const Navbar = ({ setShowLogin, user, setUser, logout }) => {
-
-    const navigate = useNavigate();
+const Navbar = ({ setShowLogin, user, logout }) => {
     const location = useLocation(); // <--- Initialize useLocation
 
     const navLinks = [
         { name: 'Home', path: '/' },
         { name: 'Hotels', path: '/rooms' },
-        { name: 'Experience', path: '/' },
-        { name: 'About', path: '/' },
+        ...(user?.role !== 'hotelOwner' ? [{ name: 'List your rooms', path: '/become-owner' }] : []),
     ];
 
     const [isScrolled, setIsScrolled] = useState(false);
@@ -21,7 +18,7 @@ const Navbar = ({ setShowLogin, user, setUser, logout }) => {
     const isLoggedIn = !!user;
     const isOwner = user?.role === 'hotelOwner';
     const dashboardPath = '/my-bookings';
-    const dashboardLabel = 'Dashboard';
+    const dashboardLabel = 'My Bookings';
     // ------------------------------------------
 
     // Handle Scroll Effect
@@ -58,10 +55,10 @@ const Navbar = ({ setShowLogin, user, setUser, logout }) => {
             {/* Desktop Nav */}
             <div className={`hidden md:flex items-center gap-4 lg:gap-8 ${textColorClass}`}> {/* Applying main text color */}
                 {navLinks.map((link, i) => (
-                    <a key={i} href={link.path} className={`group flex flex-col gap-0.5 ${textColorClass}`}>
+                    <Link key={i} to={link.path} className={`group flex flex-col gap-0.5 ${textColorClass}`}>
                         {link.name}
                         <div className={`${linkColorClass} h-0.5 w-0 group-hover:w-full transition-all duration-300`} />
-                    </a>
+                    </Link>
                 ))}
 
                 {/* --- SMART DASHBOARD BUTTON (Desktop) --- */}
@@ -88,7 +85,7 @@ const Navbar = ({ setShowLogin, user, setUser, logout }) => {
                 ) : (
                     <div className='group relative ml-4'>
                         {/* User Avatar (using image from DB or default) */}
-                        <img src={user.image || assets.profile_icon} alt="" className='w-10 h-10 rounded-full cursor-pointer object-cover border-2 border-white/50' />
+                        <img src={user.image || assets.userIcon} alt="Your profile" className='w-10 h-10 rounded-full cursor-pointer object-cover border-2 border-white/50' />
 
                         {/* --- DROPDOWN MENU --- */}
                         <div className='group-hover:block hidden absolute dropdown-menu right-0 pt-4'>
@@ -98,13 +95,13 @@ const Navbar = ({ setShowLogin, user, setUser, logout }) => {
                                 {isOwner && (
                                     <Link to="/owner">
                                         <p className='cursor-pointer hover:text-black font-medium text-blue-600'>
-                                            Admin Panel
+                                            Owner Dashboard
                                         </p>
                                     </Link>
                                 )}
 
                                 <Link to="/my-bookings">
-                                    <p className='cursor-pointer hover:text-black font-medium'>My Profile</p>
+                                    <p className='cursor-pointer hover:text-black font-medium'>My Bookings</p>
                                 </Link>
 
                                 <p onClick={logout} className='cursor-pointer hover:text-red-500 font-medium'>Logout</p>
@@ -118,9 +115,9 @@ const Navbar = ({ setShowLogin, user, setUser, logout }) => {
             {/* Mobile Menu Button */}
             <div className="flex items-center gap-3 md:hidden">
                 {/* Show Avatar on mobile navbar if logged in */}
-                {user && <img src={user.image} className="w-8 h-8 rounded-full object-cover" />}
+                {user && <img src={user.image || assets.userIcon} alt="Your profile" className="w-8 h-8 rounded-full object-cover" />}
 
-                <img onClick={() => setIsMenuOpen(!isMenuOpen)} src={assets.menuIcon} alt="menu" className={`${isScrolled && 'invert'} h-6 cursor-pointer`} />
+                <img onClick={() => setIsMenuOpen(!isMenuOpen)} src={assets.menuIcon} alt="menu" className={`${isSolidBackground ? 'invert' : ''} h-6 cursor-pointer`} />
             </div>
 
             {/* Mobile Menu Overlay */}
@@ -130,15 +127,15 @@ const Navbar = ({ setShowLogin, user, setUser, logout }) => {
                 </button>
 
                 {navLinks.map((link, i) => (
-                    <a key={i} href={link.path} onClick={() => setIsMenuOpen(false)}>
+                    <Link key={i} to={link.path} onClick={() => setIsMenuOpen(false)}>
                         {link.name}
-                    </a>
+                    </Link>
                 ))}
 
                 {/* --- SMART DASHBOARD BUTTON (Mobile) --- */}
                 {isLoggedIn ? (
                     <>
-                        <Link to={dashboardPath}>
+                        <Link to={dashboardPath} onClick={() => setIsMenuOpen(false)}>
                             <button className="border px-4 py-1 text-sm font-light rounded-full cursor-pointer transition-all">
                                 {dashboardLabel}
                             </button>
@@ -146,11 +143,11 @@ const Navbar = ({ setShowLogin, user, setUser, logout }) => {
 
                         {isOwner && ( // NEW: ADMIN PANEL LINK MOBILE
                             <Link to="/owner" onClick={() => setIsMenuOpen(false)} >
-                                <p className='text-blue-600 font-bold'>Admin Panel</p>
+                                <p className='text-blue-600 font-bold'>Owner Dashboard</p>
                             </Link>
                         )}
 
-                        <button onClick={logout} className="text-red-500 font-bold">
+                        <button onClick={() => { setIsMenuOpen(false); logout(); }} className="text-red-500 font-bold">
                             Logout
                         </button>
                     </>

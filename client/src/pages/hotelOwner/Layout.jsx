@@ -2,9 +2,11 @@ import React from 'react'
 import Navbar from '../../components/hotelOwner/Navbar'
 import Sidebar from '../../components/hotelOwner/Sidebar'
 import { Outlet } from 'react-router-dom'
+import usePageTitle from '../../hooks/usePageTitle'
 
 // Accept the user prop from App.jsx
 const Layout = ({ user, logout }) => {
+    usePageTitle('Owner Dashboard')
     return (
         <div className='flex flex-col h-screen'>
             {/* Pass user AND logout prop to Navbar */}
